@@ -1,0 +1,12 @@
+/* extra styles for the cashier and gate keeper pages (style.css is not changed) */
+.sub{color:#777;font-size:14px;margin:-18px 0 18px}
+.sale{display:flex;gap:54px;flex-wrap:wrap}.sale>div:first-child{width:427px;max-width:100%}.sale>div:last-child{width:295px;max-width:100%}
+.sale label{display:block;color:var(--b);font-size:15px;margin:0 0 4px}.sale input,.sale select{width:100%;margin-bottom:16px;padding:10px 12px}
+.sale small{display:block;color:#777;font-size:14px}
+.sum{width:367px;max-width:100%;margin-top:50px}.sum .r{display:flex;justify-content:space-between;border-bottom:1px solid #999;padding:11px 4px}.sum .h{color:var(--b)}.sum .t{color:var(--b);font-weight:700;border:0}
+.sum button{display:block;width:100%;border:0;border-radius:20px;padding:6px;font:inherit;font-size:11px;cursor:pointer;margin-top:10px;background:var(--b);color:#fff}.sum button.clr{background:#b8cbe0;color:#000}
+.card.tb{padding:40px 46px}
+.big{display:inline-block;background:var(--b);color:#fff;border-radius:14px;padding:12px 26px;font-size:22px;text-decoration:none;margin:6px 0 36px}
+.tk{border:2px dashed #999;border-radius:12px;padding:16px;display:flex;gap:20px;align-items:center;margin-bottom:14px;max-width:520px;break-inside:avoid}.tk b{color:var(--b);font-size:24px;display:block}.tk div{line-height:1.5}
+.tk+.tk{margin-top:0}.acts{display:flex;gap:10px;margin-bottom:16px}
+.ro input{background:#fff}

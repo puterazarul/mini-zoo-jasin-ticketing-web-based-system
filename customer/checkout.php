@@ -7,39 +7,33 @@ if (empty($cart)) {
     exit;
 }
 
-$totalAmount = 0.0;
+$subtotal = 0.0;
 foreach ($cart as $item) {
-    $totalAmount += (float)($item['TYP_PRICE'] ?? 0);
+    $subtotal += (float)($item['TYP_PRICE'] ?? 0);
 }
+
+$promo           = $_SESSION['promo'] ?? null;
+$prmId           = $promo['PRM_ID'] ?? null;
+$promoCode       = $promo['PRM_CODE'] ?? '';
+$discountPercent = (float)($promo['PRM_DISCOUNT_PCENT'] ?? 0);
+$discountAmount  = round($subtotal * ($discountPercent / 100), 2);
+$totalAmount     = max(0.00, round($subtotal - $discountAmount, 2));
 
 $cusId    = $_SESSION['CUS_ID'] ?? $_SESSION['user_id'] ?? null;
 $error    = '';
 $otpError = '';
 
 /**
- * Validates card number checksum using the standard Luhn algorithm.
- */
-function isValidLuhn(string $number): bool {
-    $sum = 0;
-    $alt = false;
-    for ($i = strlen($number) - 1; $i >= 0; $i--) {
-        $n = (int)$number[$i];
-        if ($alt) {
-            $n *= 2;
-            if ($n > 9) {
-                $n -= 9;
-            }
-        }
-        $sum += $n;
-        $alt = !$alt;
-    }
-    return ($sum % 10) === 0;
-}
-
-/**
  * Saves PAYMENT and TICKET records after OTP verification succeeds.
  */
-function processConfirmedPayment(mysqli $conn, array $cart, float $totalAmount, ?string $cusId): void {
+function processConfirmedPayment(
+    mysqli $conn,
+    array $cart,
+    float $totalAmount,
+    float $discountAmount,
+    ?string $prmId,
+    ?string $cusId
+): void {
     $payCols = [];
     $colRes = $conn->query('SHOW COLUMNS FROM PAYMENT');
     while ($c = $colRes->fetch_assoc()) {
@@ -55,6 +49,18 @@ function processConfirmedPayment(mysqli $conn, array $cart, float $totalAmount, 
     $tColRes = $conn->query('SHOW COLUMNS FROM TICKET');
     while ($tc = $tColRes->fetch_assoc()) {
         $ticCols[$tc['Field']] = $tc;
+    }
+
+    // Fetch customer name if PAY_BUYER_NAME exists in PAYMENT
+    $buyerName = $_SESSION['CUS_NAME'] ?? $_SESSION['user_name'] ?? '';
+    if ($buyerName === '' && $cusId && isset($payCols['PAY_BUYER_NAME'])) {
+        $nameStmt = $conn->prepare('SELECT CUS_NAME FROM CUSTOMER WHERE CUS_ID = ? LIMIT 1');
+        $nameStmt->bind_param('s', $cusId);
+        $nameStmt->execute();
+        $nameRow = $nameStmt->get_result()->fetch_assoc();
+        $buyerName = $nameRow['CUS_NAME'] ?? 'Customer';
+    } elseif ($buyerName === '') {
+        $buyerName = 'Customer';
     }
 
     $conn->begin_transaction();
@@ -76,6 +82,12 @@ function processConfirmedPayment(mysqli $conn, array $cart, float $totalAmount, 
             $placeholders[] = '?';
             $types         .= 's';
             $values[]       = $cusId;
+        }
+        if (isset($payCols['PAY_DISCOUNT']) && $discountAmount > 0) {
+            $insertFields[] = 'PAY_DISCOUNT';
+            $placeholders[] = '?';
+            $types         .= 'd';
+            $values[]       = $discountAmount;
         }
         foreach (['PAY_AMOUNT', 'PAY_TOTAL', 'TOTAL_AMOUNT'] as $amtCol) {
             if (isset($payCols[$amtCol])) {
@@ -104,11 +116,23 @@ function processConfirmedPayment(mysqli $conn, array $cart, float $totalAmount, 
                 break;
             }
         }
+        if (isset($payCols['PAY_BUYER_NAME'])) {
+            $insertFields[] = 'PAY_BUYER_NAME';
+            $placeholders[] = '?';
+            $types         .= 's';
+            $values[]       = $buyerName;
+        }
         if (isset($payCols['PAY_IC_PIC'])) {
             $insertFields[] = 'PAY_IC_PIC';
             $placeholders[] = '?';
             $types         .= 's';
             $values[]       = $icPic;
+        }
+        if (isset($payCols['PRM_ID']) && $prmId !== null) {
+            $insertFields[] = 'PRM_ID';
+            $placeholders[] = '?';
+            $types         .= 's';
+            $values[]       = $prmId;
         }
         if (isset($payCols['PAY_STATUS'])) {
             $insertFields[] = 'PAY_STATUS';
@@ -125,6 +149,7 @@ function processConfirmedPayment(mysqli $conn, array $cart, float $totalAmount, 
         foreach ($cart as $item) {
             $ticId     = generateNextId($conn, 'TICKET', 'TIC_ID', 'TIC', 4, 2011);
             $typId     = $item['TYP_ID'] ?? 'TYP001';
+            $ticPrice  = (float)($item['TYP_PRICE'] ?? 0);
             $visitDate = $item['visit_date'] ?? ($_SESSION['visit_date'] ?? $nowDate);
 
             $tFields = ['TIC_ID', 'PAY_ID', 'TYP_ID'];
@@ -140,6 +165,12 @@ function processConfirmedPayment(mysqli $conn, array $cart, float $totalAmount, 
                     $tVals[]   = $visitDate;
                     break;
                 }
+            }
+            if (isset($ticCols['TIC_PRICE'])) {
+                $tFields[] = 'TIC_PRICE';
+                $tPlace[]  = '?';
+                $tTypes   .= 'd';
+                $tVals[]   = $ticPrice;
             }
             foreach (['TIC_STATUS', 'STATUS'] as $sCol) {
                 if (isset($ticCols[$sCol])) {
@@ -159,10 +190,9 @@ function processConfirmedPayment(mysqli $conn, array $cart, float $totalAmount, 
 
         $conn->commit();
 
-        // Keep last_pay_id only temporarily for confirm.php; db.php clears it once the user navigates away
         $_SESSION['last_pay_id'] = $payId;
         $_SESSION['cart'] = [];
-        unset($_SESSION['pay_ic_pic'], $_SESSION['otp_pending'], $_SESSION['guest_pay_ids']);
+        unset($_SESSION['pay_ic_pic'], $_SESSION['otp_pending'], $_SESSION['guest_pay_ids'], $_SESSION['promo']);
     } catch (Throwable $e) {
         $conn->rollback();
         throw $e;
@@ -195,12 +225,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $otpError = "Invalid OTP code. $remaining attempt(s) remaining.";
             }
         } else {
-            processConfirmedPayment($conn, $cart, $totalAmount, $cusId);
+            processConfirmedPayment($conn, $cart, $totalAmount, $discountAmount, $prmId, $cusId);
             header('Location: confirm.php');
             exit;
         }
     } elseif ($action === 'submit_card') {
-        $cardNumber = preg_replace('/\s+/', '', $_POST['card_number'] ?? '');
+        $cardNumber = preg_replace('/\D/', '', $_POST['card_number'] ?? '');
         $cvv        = trim($_POST['cvv'] ?? '');
         $expMonth   = trim($_POST['exp_month'] ?? '');
         $expYear    = trim($_POST['exp_year'] ?? '');
@@ -209,8 +239,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $curYear  = (int)date('Y');
         $curMonth = (int)date('m');
 
-        if (!preg_match('/^\d{13,19}$/', $cardNumber) || !isValidLuhn($cardNumber)) {
-            $error = 'Invalid card number. Please check the digits and try again.';
+        // Accept any 16-digit number
+        if (!preg_match('/^\d{16}$/', $cardNumber)) {
+            $error = 'Invalid card number. Please enter a 16-digit card number.';
         } elseif (!preg_match('/^\d{3,4}$/', $cvv)) {
             $error = 'Please enter a valid 3 or 4-digit CVV.';
         } elseif (!preg_match('/^(0[1-9]|1[0-2])$/', $expMonth) || !preg_match('/^\d{2}$/', $expYear)) {
@@ -376,6 +407,10 @@ $otpPending = $_SESSION['otp_pending'] ?? null;
             font-size: 14px;
             font-weight: 700;
             margin-bottom: 8px;
+        }
+        .summary-line.discount {
+            color: #b91c1c;
+            font-size: 13px;
         }
         .summary-footer {
             border-top: 1px solid #4c8c9c;
@@ -552,7 +587,7 @@ $otpPending = $_SESSION['otp_pending'] ?? null;
                     <div>
                         <label class="field-label" for="card_number">Card Number</label>
                         <input type="text" id="card_number" name="card_number" class="pay-input"
-                               placeholder="4532 0151 1283 0366" maxlength="19" inputmode="numeric" required
+                               placeholder="1234 5678 1234 5678" maxlength="19" inputmode="numeric" required
                                value="<?= htmlspecialchars($_POST['card_number'] ?? '') ?>">
                     </div>
                     <div>
@@ -582,8 +617,14 @@ $otpPending = $_SESSION['otp_pending'] ?? null;
                 <div class="summary-title">Payment</div>
                 <div class="summary-line">
                     <span>Total (<?= count($cart) ?> ticket<?= count($cart) > 1 ? 's' : '' ?>)</span>
-                    <span>RM<?= number_format($totalAmount, 2) ?></span>
+                    <span>RM<?= number_format($subtotal, 2) ?></span>
                 </div>
+                <?php if ($discountAmount > 0): ?>
+                    <div class="summary-line discount">
+                        <span>Discount (<?= htmlspecialchars($promoCode) ?> - <?= (float)$discountPercent ?>%)</span>
+                        <span>-RM<?= number_format($discountAmount, 2) ?></span>
+                    </div>
+                <?php endif; ?>
             </div>
             <div class="summary-footer">
                 <span>Total amount</span>

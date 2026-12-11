@@ -6,18 +6,26 @@ $ticId  = trim($_GET['tic_id'] ?? '');
 $ticket = null;
 
 if ($ticId !== '') {
-    $visitCol = null;
+    $visitCol    = null;
+    $hasTicPrice = false;
+
     $colRes = $conn->query('SHOW COLUMNS FROM TICKET');
     while ($c = $colRes->fetch_assoc()) {
         if (in_array($c['Field'], ['TIC_VISIT_DATE', 'VISIT_DATE', 'TIC_DATE'], true)) {
             $visitCol = $c['Field'];
-            break;
+        }
+        if ($c['Field'] === 'TIC_PRICE') {
+            $hasTicPrice = true;
         }
     }
-    $dateSelect = $visitCol ? "t.`$visitCol` AS visit_date" : "p.PAY_DATE AS visit_date";
 
-    $sql = "SELECT t.TIC_ID, t.TYP_ID, $dateSelect,
-                   tt.TYP_NAME, tt.TYP_PRICE,
+    $dateSelect  = $visitCol ? "t.`$visitCol` AS visit_date" : "p.PAY_DATE AS visit_date";
+    $priceSelect = $hasTicPrice
+        ? "COALESCE(t.TIC_PRICE, tt.TYP_PRICE, 0) AS ticket_price"
+        : "COALESCE(tt.TYP_PRICE, 0) AS ticket_price";
+
+    $sql = "SELECT t.TIC_ID, t.TYP_ID, $dateSelect, $priceSelect,
+                   tt.TYP_NAME,
                    p.PAY_ID, p.CUS_ID, p.PAY_AMOUNT
             FROM TICKET t
             INNER JOIN PAYMENT p ON t.PAY_ID = p.PAY_ID
@@ -42,7 +50,8 @@ if ($ticId !== '') {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Ticket QR Pass - Jasin Mini Zoo</title>
-    // import js lib qrcode.js nk bagi generate<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <!-- Import qrcode.js library to generate QR code -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <style>
         .qr-wrapper {
             max-width: 520px;
@@ -146,14 +155,15 @@ if ($ticId !== '') {
         <?php
             $visitDate   = !empty($ticket['visit_date']) ? date('d M Y', strtotime($ticket['visit_date'])) : '-';
             $nationality = $ticket['TYP_NAME'] ?? ($ticket['TYP_ID'] === 'TYP002' ? 'Non-Malaysian' : 'Malaysian');
-            $price       = number_format((float)($ticket['TYP_PRICE'] ?? 0), 2);
+            $price       = number_format((float)($ticket['ticket_price'] ?? 0), 2);
         ?>
         <div class="qr-wrapper">
             <div class="pass-card">
                 <div class="pass-heading">JASIN MINI ZOO E-TICKET</div>
                 <div class="pass-sub">Present this QR code at the entrance counter</div>
 
-               //render qr dlm ni <div class="qr-box" id="ticketQr"></div>
+                <!-- Render scannable QR code inside this box -->
+                <div class="qr-box" id="ticketQr"></div>
 
                 <?php if (!$cusId): ?>
                     <p class="guest-warning-note">
@@ -185,14 +195,15 @@ if ($ticId !== '') {
                 </div>
 
                 <div class="action-row">
-             //trigger download       <button type="button" class="btn-download" onclick="downloadTicketPass()">DOWNLOAD QR TICKET</button>
+                    <!-- Trigger PNG pass download -->
+                    <button type="button" class="btn-download" onclick="downloadTicketPass()">DOWNLOAD QR TICKET</button>
                     <a href="purchased_tickets.php" class="pill-btn btn-brown">BACK TO TICKETS</a>
                 </div>
             </div>
         </div>
 
         <script>
-        // fetch db masuk js lepastu target  ticketqr box kat line 156 untuk buat qr scanable
+        // Pass PHP ticket data into JavaScript to generate scannable QR code
         const ticketData = {
             ticId: <?= json_encode($ticket['TIC_ID']) ?>,
             payId: <?= json_encode($ticket['PAY_ID']) ?>,
@@ -210,9 +221,9 @@ if ($ticId !== '') {
         });
 
         function downloadTicketPass() {
-        //grab qr dari qcode.js    
-        const qrCanvas = document.querySelector('#ticketQr canvas');
-            if (!qrCanvas) return;
+            // Grab generated QR canvas (or fallback image) from qrcode.js
+            const qrSource = document.querySelector('#ticketQr canvas') || document.querySelector('#ticketQr img');
+            if (!qrSource) return;
 
             const out = document.createElement('canvas');
             out.width = 420;
@@ -229,7 +240,7 @@ if ($ticId !== '') {
             ctx.textAlign = 'center';
             ctx.fillText('JASIN MINI ZOO E-TICKET', out.width / 2, 40);
 
-            ctx.drawImage(qrCanvas, (out.width - 210) / 2, 88, 210, 210);
+            ctx.drawImage(qrSource, (out.width - 210) / 2, 88, 210, 210);
 
             ctx.fillStyle = '#111111';
             ctx.font = 'bold 18px Arial, sans-serif';
@@ -244,7 +255,8 @@ if ($ticId !== '') {
             ctx.fillStyle = '#64748b';
             ctx.font = '12px Arial, sans-serif';
             ctx.fillText('Keep this Ticket ID to retrieve your ticket anytime.', out.width / 2, 478);
-                    //convert to png
+
+            // Convert canvas to PNG and trigger browser download
             const link = document.createElement('a');
             link.download = `${ticketData.ticId}_JasinMiniZoo.png`;
             link.href = out.toDataURL('image/png');

@@ -85,7 +85,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if (!$errors) {
         $profile = save_image('profile_pic', 'profile', $errors, 'Profile picture');
-        $icpic   = save_image('ic_pic', 'ic', $errors, 'IC picture');
+        $icpic   = save_image('ic_pic', 'ic', $errors, 'IC picture', true);
     }
 
     if (!$errors) {
