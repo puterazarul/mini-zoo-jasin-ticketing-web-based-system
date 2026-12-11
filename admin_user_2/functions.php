@@ -5,7 +5,7 @@
     function connectDB()
     {
         mysqli_report(MYSQLI_REPORT_OFF);
-        $dbc = mysqli_connect("localhost", "root", "", "jasin_mini_zoo_database");
+        $dbc = mysqli_connect("localhost", "root", "", "Jasin_Mini_Zoo");
         if (mysqli_connect_errno()) { die("Failed to connect to MySQL: ".mysqli_connect_error()); }
         mysqli_set_charset($dbc, 'utf8mb4');
         mysqli_query($dbc, "SET time_zone = '+08:00'");
@@ -26,11 +26,36 @@
         }
     }
 
+    function isAdmin()
+    {
+        return !empty($_SESSION['STF_ID']) && roleKey($_SESSION['STF_ROLE'] ?? '') === 'admin';
+    }
+
     function requireAdmin()
     {
-        if (!isset($_SESSION['STF_ROLE']) || $_SESSION['STF_ROLE'] != 'Admin')
+        if (empty($_SESSION['STF_ID']) || roleKey($_SESSION['STF_ROLE'] ?? '') !== 'admin')
         {
             print '<script>alert("Please log in first.");window.location.assign("frmlogin.php");</script>';
+            exit;
+        }
+    }
+
+    function requireStaff()
+    {
+        $role = roleKey($_SESSION['STF_ROLE'] ?? '');
+        if (empty($_SESSION['STF_ID']) || !in_array($role, array('staff', 'cashier', 'gatekeeper', 'admin'), true))
+        {
+            print '<script>alert("Please log in first.");window.location.assign("frmlogin.php");</script>';
+            exit;
+        }
+    }
+
+    function requireOnlyAdmin()
+    {
+        requireAdmin();
+        if (!isAdmin())
+        {
+            print '<script>alert("Access denied. Admin only.");window.location.assign("admin_dashboard.php");</script>';
             exit;
         }
     }
@@ -124,12 +149,12 @@
     {
         $page  = basename($_SERVER['PHP_SELF']);
         $conn  = $dbc ?: connectDB();
-        $stfId = (int)($_SESSION['STF_ID'] ?? 0);
+        $stfId = trim((string)($_SESSION['STF_ID'] ?? ''));
         $me    = null;
-        if ($stfId > 0) {
+        if ($stfId !== '') {
             $stmt = mysqli_prepare($conn, 'SELECT STF_NAME, STF_EMAIL, STF_PROFILE_PIC FROM staff WHERE STF_ID = ? LIMIT 1');
             if ($stmt) {
-                mysqli_stmt_bind_param($stmt, 'i', $stfId);
+                mysqli_stmt_bind_param($stmt, 's', $stfId);
                 mysqli_stmt_execute($stmt);
                 $res = mysqli_stmt_get_result($stmt);
                 $me  = $res ? mysqli_fetch_assoc($res) : null;
@@ -156,12 +181,13 @@
     // remove button with pop-up confirmation ($small = trash icon only, used on the ticket and promo cards)
     function delButton($type, $id, $small = false)
     {
-        $box = 'del'.$type.(int)$id;
+        $safeId = preg_replace('/[^a-zA-Z0-9_-]/', '', (string)$id);
+        $box = 'del'.$type.$safeId;
         $lbl = $type == 'tickettype' ? 'ticket' : $type;
         $btn = $small ? '<button type="button" class="ico red" aria-label="Remove '.$lbl.'" onclick="'.$box.'.showModal()">'.icon('bin', 20).'</button>'
                       : '<div class="rmwrap"><button type="button" class="rm" onclick="'.$box.'.showModal()">'.icon('bin', 28).'Remove '.$lbl.'</button></div>';
         return $btn.'<dialog id="'.$box.'"><div class="dic">'.icon('bin', 60).'</div><b class="rt">Remove '.$lbl.'</b><p>Are you sure want to remove this '.$lbl.'?</p>
-        <form method="post" action="delete.php">'.csrfField().'<input type="hidden" name="type" value="'.h($type).'"><input type="hidden" name="id" value="'.(int)$id.'"><button class="red">Remove</button></form>
+        <form method="post" action="delete.php">'.csrfField().'<input type="hidden" name="type" value="'.h($type).'"><input type="hidden" name="id" value="'.h((string)$id).'"><button class="red">Remove</button></form>
         <button type="button" class="grey" onclick="'.$box.'.close()">Cancel</button></dialog>';
     }
 ?>

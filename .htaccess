@@ -1,0 +1,4 @@
+AuthType Basic
+AuthName "Private Dev"
+AuthUserFile "C:/xampp/htdocs/jasin_mini_zoo/.htpasswd"
+Require valid-user

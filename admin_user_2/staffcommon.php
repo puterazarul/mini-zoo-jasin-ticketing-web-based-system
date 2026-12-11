@@ -1,12 +1,14 @@
 <?php
-    include 'functions.php';
+    require_once 'functions.php';
     date_default_timezone_set('Asia/Kuala_Lumpur');
 
-    function staffDB() {
-        $d = connectDB();
-        mysqli_set_charset($d, 'utf8mb4');
-        mysqli_query($d, "SET time_zone = '+08:00'");
-        return $d;
+    if (!function_exists('staffDB')) {
+        function staffDB() {
+            $d = connectDB();
+            mysqli_set_charset($d, 'utf8mb4');
+            mysqli_query($d, "SET time_zone = '+08:00'");
+            return $d;
+        }
     }
 
     if (!function_exists('csrfToken')) {
@@ -31,14 +33,19 @@
         }
     }
 
-    function roleKey($r) {
-        return strtolower(str_replace(' ', '', (string)$r));
+    if (!function_exists('roleKey')) {
+        function roleKey($r) {
+            return strtolower(str_replace(' ', '', (string)$r));
+        }
     }
 
-    function requireStaff($want) {
-        if (!isset($_SESSION['STF_ROLE']) || !in_array(roleKey($_SESSION['STF_ROLE']), (array)$want, true)) {
-            print '<script>alert("Please log in first.");window.location.assign("frmlogin.php");</script>';
-            exit;
+    if (!function_exists('requireStaff')) {
+        function requireStaff($allowed = array('staff', 'cashier', 'gatekeeper', 'admin')) {
+            $role = roleKey($_SESSION['STF_ROLE'] ?? '');
+            if (empty($_SESSION['STF_ID']) || !in_array($role, $allowed, true)) {
+                print '<script>alert("Please log in first.");window.location.assign("frmlogin.php");</script>';
+                exit;
+            }
         }
     }
 

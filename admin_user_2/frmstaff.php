@@ -1,7 +1,16 @@
 <?php
-    // add new staff, view/update staff, and admin profile
-    include 'functions.php'; requireAdmin(); $dbc = connectDB();
+    // add new staff, view/update staff, and staff/admin profile
+    include 'functions.php';
+    require_once 'staffcommon.php';
+    requireStaff();
+    $dbc = connectDB();
+
+    $isAdmin = (roleKey($_SESSION['STF_ROLE'] ?? '') === 'admin');
     $sid = (int)($_GET['id'] ?? 0);
+    if ($sid === 0 && !$isAdmin) {
+        $sid = (int)($_SESSION['STF_ID'] ?? 0);
+    }
+
     $row = null;
     if ($sid > 0) {
         $stmt = mysqli_prepare($dbc, 'SELECT * FROM staff WHERE STF_ID = ? LIMIT 1');
@@ -13,7 +22,7 @@
     }
 
     $mine  = $row && ((int)$row['STF_ID'] === (int)$_SESSION['STF_ID']);
-    $roles = array('Admin', 'Cashier', 'Gate keeper');
+    $roles = array('Admin', 'Staff', 'Cashier', 'Gate keeper');
     $curRoleKey = $row ? strtolower(str_replace(' ', '', (string)$row['STF_ROLE'])) : '';
 
     pageTop($mine ? 'Profile' : ($row ? 'Staff Account Management' : 'Add New Staff'), $mine ? '' : 'liststaff.php', true, $dbc);
@@ -49,5 +58,5 @@
 <button class="btn save">Save</button>
 </div>
 </form>
-<?php if ($row && !$mine) { print delButton('staff', $row['STF_ID']); } ?>
+<?php if ($row && !$mine && $isAdmin) { print delButton('staff', $row['STF_ID']); } ?>
 </div></body></html>

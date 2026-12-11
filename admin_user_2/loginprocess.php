@@ -30,8 +30,7 @@ if (!$stmt) {
     exit;
 }
 
-$stfIdParam = (int)$userid;
-mysqli_stmt_bind_param($stmt, 'i', $stfIdParam);
+mysqli_stmt_bind_param($stmt, 's', $userid);
 mysqli_stmt_execute($stmt);
 $res  = mysqli_stmt_get_result($stmt);
 $user = $res ? mysqli_fetch_assoc($res) : null;
@@ -55,12 +54,14 @@ if (!$user || !$validPassword) {
 }
 
 session_regenerate_id(true);
-$_SESSION['STF_ID']   = (int)$user['STF_ID'];
+$_SESSION['STF_ID']   = (string)$user['STF_ID'];
 $_SESSION['STF_NAME'] = (string)$user['STF_NAME'];
 $_SESSION['STF_ROLE'] = (string)$user['STF_ROLE'];
 
 $key = roleKey($user['STF_ROLE']);
-if ($key === 'cashier') {
+if ($key === 'staff') {
+    header('Location: frmstaff.php');
+} elseif ($key === 'cashier') {
     header('Location: sellticket.php');
 } elseif ($key === 'gatekeeper') {
     header('Location: scanticket.php');
